@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Draw The Bridge - Mobile Friendly Edition</title>
+    <style>
+        :root {
+            --primary: #4facfe;
+            --secondary: #00f2fe;
+            --accent: #ffcc00;
+            --danger: #ff4757;
+            --success: #2ecc71;
+            --dark: #1a1a2e;
+            --ui-bg: rgba(20, 20, 40, 0.9);
+        }
+
+        html, body { margin: 0; padding: 0; overflow: hidden; background: var(--dark); font-family: 'Segoe UI', system-ui, sans-serif; touch-action: none; user-select: none; }
+        canvas { display: block; background: radial-gradient(circle at center, #1b2735 0%, #090a0f 100%); cursor: crosshair; }
+
+        .ui-layer { position: fixed; z-index: 20; pointer-events: none; display: flex; gap: 8px; }
+        .clickable { pointer-events: auto; }
+        .hidden { display: none !important; }
+
+        button {
+            background: #fff; border: none; border-radius: 8px;
+            padding: 10px 14px; font-weight: bold; cursor: pointer;
+            box-shadow: 0 3px 0 #bbb; transition: all 0.1s; font-size: 13px;
+            display: flex; align-items: center; gap: 6px; color: #333;
+        }
+        button:active { transform: translateY(2px); box-shadow: 0 1px 0 #bbb; }
+        button.active { background: var(--primary); color: white; box-shadow: 0 3px 0 #0056b3; }
+        button.danger { background: var(--danger); color: white; box-shadow: 0 3px 0 #a02d38; }
+        button.success { background: var(--success); color: white; box-shadow: 0 3px 0 #1b7a43; }
+
+        #top-bar { top: 15px; left: 50%; transform: translateX(-50%); width: 90%; justify-content: center; }
+        
+        #editor-panel {
+            left: 10px; top: 50%; transform: translateY(-50%);
+            flex-direction: column; background: var(--ui-bg);
+            padding: 8px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.1);
+            max-height: 80vh; overflow-y: auto; pointer-events: auto;
+        }
+
+        .panel-label { color: white; font-size: 9px; text-transform: uppercase; letter-spacing: 1px; margin: 8px 0 4px; opacity: 0.6; text-align: center; }
+
+        .overlay {
+            position: fixed; inset: 0; background: rgba(0,0,0,0.85);
+            display: flex; align-items: center; justify-content: center;
+            z-index: 100; backdrop-filter: blur(10px);
+        }
+
+        .card {
+            background: #fff; padding: 30px; border-radius: 24px;
+            width: 85%; max-width: 380px; box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+            display: flex; flex-direction: column; gap: 15px;
+        }
+
+        textarea { width: 100%; height: 80px; border-radius: 8px; border: 1px solid #ddd; padding: 10px; font-family: monospace; font-size: 12px; resize: none; box-sizing: border-box; }
+
+        #hud { top: 70px; left: 20px; color: white; font-size: 20px; font-weight: 800; }
+        .car-status { position: fixed; bottom: 20px; right: 20px; background: rgba(0,0,0,0.7); color: white; padding: 6px 15px; border-radius: 20px; font-size: 11px; }
+
+        #controls-hint {
+            position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+            color: rgba(255,255,255,0.7); font-size: 11px; text-align: center; width: 80%;
+        }
+    </style>
+</head>
+<body>
+
+<div id="home-screen" class="overlay">
+    <div class="card">
+        <h1 style="text-align: center; margin: 0; color: var(--dark); font-size: 24px;">BRIDGE BUILDER</h1>
+        <button class="clickable success" onclick="startMode('random')">🎲 LIVELLO CASUALE</button>
+        <button class="clickable active" onclick="startMode('editor')">🛠️ EDITOR LIVELLI</button>
+        <button class="clickable" onclick="showImportDialog()">📥 IMPORTA CODICE</button>
+    </div>
+</div>
+
+<div id="share-dialog" class="overlay hidden">
+    <div class="card">
+        <h3>Condividi Livello</h3>
+        <p style="font-size: 12px; color: #666;">Copia questo codice e invialo a un amico:</p>
+        <textarea id="level-code-out" readonly></textarea>
+        <button class="clickable active" onclick="copyCode()">Copia negli Appunti</button>
+        <button class="clickable" onclick="closeDialogs()">Chiudi</button>
+    </div>
+</div>
+
+<div id="import-dialog" class="overlay hidden">
+    <div class="card">
+        <h3>Importa Livello</h3>
+        <p style="font-size: 12px; color: #666;">Incolla il codice del livello qui sotto:</p>
+        <textarea id="level-code-in" placeholder="Incolla qui..."></textarea>
+        <button class="clickable success" onclick="importLevel()">Carica Livello</button>
+        <button class="clickable" onclick="closeDialogs()">Annulla</button>
+    </div>
+</div>
+
+<div id="hud" class="ui-layer hidden">
+    <div id="score-display">🪙 0</div>
+</div>
+
+<div id="top-bar" class="ui-layer hidden clickable">
+    <button onclick="toggleSimulation()" id="btn-play" class="success">▶ TEST</button>
+    <button onclick="resetCar()" class="danger">🔄</button>
+    <button onclick="clearLines()">🧹</button>
+    <button onclick="saveLevel()" id="btn-save" class="hidden">💾</button>
+    <button onclick="exitToHome()">🏠</button>
+</div>
+
+<div id="editor-panel" class="ui-layer hidden clickable">
+    <div class="panel-label">Strumenti</div>
+    <button class="tool-btn active" id="tool-draw" onclick="setTool('draw')">✏️</button>
+    <button class="tool-btn" id="tool-eraser" onclick="setTool('eraser')">🧽</button>
+    
+    <div id="editor-only-tools">
+        <div class="panel-label">Mappa</div>
+        <button class="tool-btn" id="tool-block" onclick="setTool('block')">🧱</button>
+        <button class="tool-btn" id="tool-h_move" onclick="setTool('h_move')">↔️</button>
+        <button class="tool-btn" id="tool-ghost" onclick="setTool('ghost')">👻</button>
+        <button class="tool-btn" id="tool-rotator" onclick="setTool('rotator')">⚙️</button>
+        <button class="tool-btn" id="tool-laser" onclick="setTool('laser')">⚡</button>
+        <button class="tool-btn" id="tool-mine" onclick="setTool('mine')">💣</button>
+        <button class="tool-btn" id="tool-turbo" onclick="setTool('turbo')">🚀</button>
+        <button class="tool-btn" id="tool-coin" onclick="setTool('coin')">🪙</button>
+        <button class="tool-btn" id="tool-finish" onclick="setTool('finish')">🏁</button>
+    </div>
+</div>
+
+<div id="victory-screen" class="overlay hidden">
+    <div class="card">
+        <h2 style="text-align:center; color: var(--success);">TRAGUARDO! 🏁</h2>
+        <p id="stats-text" style="text-align:center;"></p>
+        <button class="clickable success" onclick="startMode(currentMode)">GIOCA ANCORA</button>
+        <button class="clickable" onclick="exitToHome()">TORNA AL MENU</button>
+    </div>
+</div>
+
+<div class="car-status" id="status-label">PRONTO</div>
+<div id="controls-hint" class="hidden">Tocca ALTO per accelerare, BASSO per frenare</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+let currentMode = 'home';
+let isSimulating = false;
+let activeTool = 'draw';
+let cameraX = 0;
+let score = 0;
+let levelTime = 0;
+
+let lines = [];
+let obstacles = [];
+let coins = [];
+let finishLine = { x: 1500 };
+
+// Stato input
+const keys = { Up: false, Down: false };
+let isTouchingScreen = false;
+let touchY = 0;
+
+const car = {
+    x: 100, y: 300, vx: 0, vy: 0, w: 50, h: 28, 
+    startX: 100, startY: 300, angle: 0, boost: 0,
+    speed: 0, maxSpeed: 10, accel: 0.15, friction: 0.98
+};
+
+function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// --- Input Tastiera ---
+window.addEventListener('keydown', e => {
+    if(e.key === 'ArrowUp' || e.key === 'w') keys.Up = true;
+    if(e.key === 'ArrowDown' || e.key === 's') keys.Down = true;
+});
+window.addEventListener('keyup', e => {
+    if(e.key === 'ArrowUp' || e.key === 'w') keys.Up = false;
+    if(e.key === 'ArrowDown' || e.key === 's') keys.Down = false;
+});
+
+// --- Input Touch e Mouse Unificati ---
+let isPointerDown = false;
+let drawing = null;
+
+function handleStart(e) {
+    if (e.target.closest('.clickable')) return;
+    isPointerDown = true;
+    
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    
+    const wx = clientX + cameraX;
+    const wy = clientY;
+
+    if (isSimulating) {
+        isTouchingScreen = true;
+        touchY = clientY;
+    } else {
+        if(activeTool === 'eraser') {
+            obstacles = obstacles.filter(o => o.isImmortal || !(wx > o.x && wx < o.x+o.w && wy > o.y && wy < o.y+o.h));
+            lines = lines.filter(path => !path.some(p => Math.hypot(wx-p.x, wy-p.y) < 25));
+            coins = coins.filter(c => Math.hypot(wx-c.x, wy-c.y) > 35);
+        } else if(activeTool === 'draw') {
+            drawing = [{x: wx, y: wy}];
+            lines.push(drawing);
+        } else {
+            placeObject(activeTool, wx, wy);
+        }
+    }
+}
+
+function handleMove(e) {
+    if (!isPointerDown) return;
+    
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+
+    if (isSimulating) {
+        touchY = clientY;
+    } else if (drawing) {
+        drawing.push({x: clientX + cameraX, y: clientY});
+    }
+}
+
+function handleEnd() {
+    isPointerDown = false;
+    drawing = null;
+    isTouchingScreen = false;
+}
+
+// Listener Mouse
+canvas.addEventListener("mousedown", handleStart);
+window.addEventListener("mousemove", handleMove);
+window.addEventListener("mouseup", handleEnd);
+
+// Listener Touch (Cruciale per Mobile)
+canvas.addEventListener("touchstart", (e) => { e.preventDefault(); handleStart(e); }, {passive: false});
+window.addEventListener("touchmove", (e) => { e.preventDefault(); handleMove(e); }, {passive: false});
+window.addEventListener("touchend", handleEnd);
+
+function placeObject(t, x, y) {
+    if(t === 'block') obstacles.push({x: x-60, y: y-15, w: 120, h: 30, type: 'static'});
+    if(t === 'h_move') obstacles.push({x: x-60, y: y-15, w: 120, h: 30, type: 'h_move', baseX: x-60});
+    if(t === 'ghost') obstacles.push({x: x-60, y: y-15, w: 120, h: 30, type: 'ghost'});
+    if(t === 'rotator') obstacles.push({x: x, y: y, radius: 40, angle: 0, type: 'rotator', danger: true});
+    if(t === 'laser') obstacles.push({x: x-5, y: y-75, w: 10, h: 150, type: 'laser', state: 0});
+    if(t === 'mine') obstacles.push({x: x-20, y: y-20, w: 40, h: 40, type: 'mine', danger: true});
+    if(t === 'turbo') obstacles.push({x: x-50, y: y-10, w: 100, h: 20, type: 'turbo'});
+    if(t === 'coin') coins.push({x: x, y: y, collected: false});
+    if(t === 'finish') finishLine.x = x;
+}
+
+function startMode(mode, importedData = null) {
+    currentMode = mode;
+    isSimulating = false;
+    cameraX = 0;
+    score = 0;
+    levelTime = 0;
+    lines = [];
+    resetCar();
+    
+    document.querySelectorAll('.overlay').forEach(el => el.classList.add('hidden'));
+    document.getElementById("top-bar").classList.remove("hidden");
+    document.getElementById("hud").classList.remove("hidden");
+    document.getElementById("editor-panel").classList.remove("hidden");
+
+    const editorTools = document.getElementById("editor-only-tools");
+    const saveBtn = document.getElementById("btn-save");
+
+    if (mode === 'random') {
+        editorTools.classList.add("hidden");
+        saveBtn.classList.add("hidden");
+        generateRandomLevel();
+        setTool('draw');
+    } else {
+        editorTools.classList.remove("hidden");
+        saveBtn.classList.remove("hidden");
+        if(importedData) {
+            obstacles = importedData.obstacles;
+            coins = importedData.coins;
+            finishLine = importedData.finish;
+        } else {
+            initEmptyEditor();
+        }
+        setTool('block');
+    }
+    updateUI();
+}
+
+function initEmptyEditor() {
+    obstacles = [{ x: -50, y: 450, w: 300, h: 100, type: 'static', isImmortal: true }];
+    coins = [];
+    finishLine = { x: 2000 };
+}
+
+function generateRandomLevel() {
+    obstacles = [{ x: -50, y: 450, w: 300, h: 100, type: 'static', isImmortal: true }];
+    coins = [];
+    let cx = 400;
+    for(let i=0; i<8; i++) {
+        let gap = 200 + Math.random() * 250;
+        let py = 300 + Math.random() * 250;
+        let pw = 100 + Math.random() * 200;
+        
+        obstacles.push({ x: cx + gap, y: py, w: pw, h: 25, type: 'static', isImmortal: true });
+        coins.push({ x: cx + gap + pw/2, y: py - 40, collected: false });
+        
+        let rnd = Math.random();
+        if(rnd > 0.7) obstacles.push({ type: 'rotator', x: cx + gap/2, y: py - 50, radius: 35, angle: 0, danger: true, isImmortal: true });
+        else if(rnd > 0.5) obstacles.push({ type: 'laser', x: cx + gap + pw/2, y: py - 150, w: 10, h: 120, state: 0, isImmortal: true });
+        
+        cx += gap + pw;
+    }
+    finishLine.x = cx + 300;
+}
+
+function saveLevel() {
+    const data = { obstacles: obstacles, coins: coins, finish: finishLine };
+    const code = btoa(JSON.stringify(data));
+    document.getElementById("level-code-out").value = code;
+    document.getElementById("share-dialog").classList.remove("hidden");
+}
+
+function showImportDialog() {
+    document.getElementById("import-dialog").classList.remove("hidden");
+}
+
+function importLevel() {
+    try {
+        const code = document.getElementById("level-code-in").value;
+        const data = JSON.parse(atob(code));
+        startMode('editor', data);
+    } catch(e) {
+        alert("Codice livello non valido!");
+    }
+}
+
+function copyCode() {
+    const copyText = document.getElementById("level-code-out");
+    copyText.select();
+    document.execCommand("copy");
+    alert("Codice copiato!");
+}
+
+function closeDialogs() {
+    document.querySelectorAll('.overlay').forEach(el => {
+        if(el.id !== 'home-screen') el.classList.add('hidden');
+    });
+}
+
+function exitToHome() {
+    location.reload();
+}
+
+function toggleSimulation() {
+    isSimulating = !isSimulating;
+    if(!isSimulating) car.boost = 0;
+    updateUI();
+}
+
+function resetCar() {
+    car.x = car.startX; car.y = car.startY;
+    car.vx = 0; car.vy = 0; car.angle = 0; car.boost = 0;
+    car.speed = 0;
+    updateUI();
+}
+
+function clearLines() {
+    lines = [];
+}
+
+function setTool(t) {
+    activeTool = t;
+    document.querySelectorAll(".tool-btn").forEach(b => b.classList.remove("active"));
+    document.getElementById("tool-"+t).classList.add("active");
+}
+
+function updateUI() {
+    const btn = document.getElementById("btn-play");
+    const hint = document.getElementById("controls-hint");
+    btn.innerText = isSimulating ? "⏸ STOP" : "▶ TEST";
+    document.getElementById("status-label").innerText = isSimulating ? "GUIDA!" : "DISEGNA";
+    if(isSimulating) hint.classList.remove("hidden"); else hint.classList.add("hidden");
+}
+
+function update(time) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    levelTime++;
+
+    if(isSimulating) {
+        // Logica Guida: Supporto Tastiera + Mobile
+        let driveInput = 0;
+        if (keys.Up) driveInput = 1;
+        else if (keys.Down) driveInput = -1;
+        else if (isTouchingScreen) {
+            // Se tocco la metà superiore accelero, inferiore frena
+            driveInput = touchY < canvas.height / 2 ? 1 : -1;
+        }
+
+        if (driveInput === 1) car.speed += car.accel;
+        else if (driveInput === -1) car.speed -= car.accel;
+        else car.speed *= car.friction;
+
+        // Fisica Car
+        const currentMax = car.maxSpeed + car.boost;
+        if(car.speed > currentMax) car.speed = currentMax;
+        if(car.speed < -currentMax/2) car.speed = -currentMax/2;
+
+        car.vy += 0.6;
+        car.vx = car.speed;
+        car.x += car.vx;
+        car.y += car.vy;
+        
+        if(car.boost > 0) car.boost *= 0.95;
+        cameraX += (car.x - 200 - cameraX) * 0.1;
+
+        // Collisioni
+        obstacles.forEach(o => {
+            let active = true;
+            if(o.type === 'ghost') active = (Math.floor(levelTime/60) % 2 === 0);
+            if(o.type === 'laser') active = (Math.floor(levelTime/90) % 2 === 0);
+            
+            if(!active && o.type !== 'laser') return;
+
+            let hit = false;
+            if(o.type === 'rotator') hit = Math.hypot(car.x+car.w/2-o.x, car.y+car.h/2-o.y) < o.radius + 10;
+            else hit = (car.x < o.x+o.w && car.x+car.w > o.x && car.y < o.y+o.h && car.y+car.h > o.y);
+
+            if(hit && active) {
+                if(o.danger || o.type === 'laser') { resetCar(); isSimulating = false; }
+                else if(o.type === 'turbo') { car.boost = 8; car.speed = car.maxSpeed + 8; }
+                else if(car.vy > 0 && car.y + car.h - car.vy <= o.y + 12) {
+                    car.y = o.y - car.h; car.vy = 0; car.angle = 0;
+                } else if(car.vx > 0 && car.x + car.w - car.vx <= o.x + 5) {
+                    car.x = o.x - car.w; car.speed *= -0.5;
+                }
+            }
+        });
+
+        // Ponti
+        lines.forEach(path => {
+            for(let i=1; i<path.length; i++) {
+                const p1 = path[i-1], p2 = path[i];
+                if(car.x+car.w/2 > Math.min(p1.x, p2.x) && car.x+car.w/2 < Math.max(p1.x, p2.x)) {
+                    const ratio = (car.x+car.w/2 - p1.x) / (p2.x - p1.x);
+                    const ly = p1.y + ratio * (p2.y - p1.y);
+                    if(car.y+car.h >= ly && car.y+car.h - car.vy <= ly + 25) {
+                        car.y = ly - car.h; car.vy = 0;
+                        car.angle = Math.atan2(p2.y-p1.y, p2.x-p1.x);
+                    }
+                }
+            }
+        });
+
+        coins.forEach(c => {
+            if(!c.collected && Math.hypot(car.x-c.x, car.y-c.y) < 40) { c.collected = true; score++; }
+        });
+
+        if(car.y > canvas.height + 200) { resetCar(); isSimulating = false; }
+        if(car.x > finishLine.x) {
+            isSimulating = false;
+            document.getElementById("victory-screen").classList.remove("hidden");
+            document.getElementById("stats-text").innerText = `Monete: ${score}`;
+        }
+    }
+
+    // --- Rendering ---
+    ctx.save();
+    ctx.translate(-cameraX, 0);
+
+    // Linee
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 10; ctx.lineCap = "round";
+    lines.forEach(path => {
+        if(path.length<2) return;
+        ctx.beginPath(); ctx.moveTo(path[0].x, path[0].y);
+        for(let i=1; i<path.length; i++) ctx.lineTo(path[i].x, path[i].y);
+        ctx.stroke();
+    });
+
+    // Ostacoli
+    obstacles.forEach(o => {
+        if(o.type === 'rotator') {
+            o.angle += 0.1;
+            ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(o.angle);
+            ctx.fillStyle = "#ff4757"; ctx.fillRect(-o.radius, -5, o.radius*2, 10);
+            ctx.rotate(Math.PI/2); ctx.fillRect(-o.radius, -5, o.radius*2, 10);
+            ctx.restore();
+        } else if(o.type === 'laser') {
+            let active = (Math.floor(levelTime/90) % 2 === 0);
+            ctx.fillStyle = "#444"; ctx.fillRect(o.x, o.y-10, o.w, 10); ctx.fillRect(o.x, o.y+o.h, o.w, 10);
+            if(active) {
+                ctx.strokeStyle = "#00f2fe"; ctx.lineWidth = 4; ctx.beginPath();
+                ctx.moveTo(o.x+o.w/2, o.y); ctx.lineTo(o.x+o.w/2, o.y+o.h); ctx.stroke();
+                ctx.shadowBlur = 10; ctx.shadowColor = "#00f2fe"; ctx.stroke(); ctx.shadowBlur = 0;
+            }
+        } else if(o.type === 'mine') {
+            ctx.fillStyle = "#222"; ctx.beginPath(); ctx.arc(o.x+20, o.y+20, 15, 0, 7); ctx.fill();
+            ctx.fillStyle = "red"; ctx.beginPath(); ctx.arc(o.x+20, o.y+20, 5, 0, 7); ctx.fill();
+        } else if(o.type === 'turbo') {
+            ctx.fillStyle = "#f1c40f"; ctx.beginPath(); ctx.roundRect(o.x, o.y, o.w, o.h, 5); ctx.fill();
+        } else {
+            let alpha = (o.type === 'ghost' && Math.floor(levelTime/60) % 2 !== 0) ? 0.2 : 1;
+            ctx.globalAlpha = alpha;
+            ctx.fillStyle = o.type === 'h_move' ? "#3498db" : (o.isImmortal ? "#2ecc71" : "#55efc4");
+            if(o.type === 'h_move') o.x = o.baseX + Math.sin(levelTime/50) * 100;
+            ctx.beginPath(); ctx.roundRect(o.x, o.y, o.w, o.h, 8); ctx.fill();
+            ctx.globalAlpha = 1;
+        }
+    });
+
+    // Traguardo
+    ctx.fillStyle = "rgba(255,255,255,0.1)";
+    ctx.fillRect(finishLine.x, 0, 100, canvas.height);
+    ctx.fillStyle = "#fff";
+    for(let y=0; y<canvas.height; y+=40) ctx.fillRect(finishLine.x + (y%80 === 0 ? 0 : 20), y, 20, 20);
+
+    // Monete
+    coins.forEach(c => {
+        if(c.collected) return;
+        ctx.fillStyle = "gold"; ctx.beginPath(); ctx.arc(c.x, c.y, 12, 0, 7); ctx.fill();
+    });
+
+    // Auto
+    ctx.save();
+    ctx.translate(car.x+car.w/2, car.y+car.h/2); ctx.rotate(car.angle);
+    ctx.fillStyle = "#e74c3c"; 
+    ctx.beginPath(); ctx.roundRect(-car.w/2, -car.h/2, car.w, car.h-8, 5); ctx.fill();
+    ctx.fillStyle = car.speed > 0 ? "yellow" : "white";
+    ctx.fillRect(car.w/2 - 5, -car.h/2 + 2, 5, 5);
+    ctx.fillStyle = "#222"; 
+    ctx.fillRect(-car.w/2+5, car.h/2-8, 12, 12); 
+    ctx.fillRect(car.w/2-17, car.h/2-8, 12, 12);
+    ctx.restore();
+
+    ctx.restore();
+    document.getElementById("score-display").innerText = `🪙 ${score}`;
+    requestAnimationFrame(update);
+}
+
+requestAnimationFrame(update);
+</script>
+</body>
+</html>
